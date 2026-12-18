@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Open City Chase</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101820;color:#fff;font:15px system-ui;overflow:hidden}
+#game{display:block;width:100vw;height:100dvh;background:#273b32;touch-action:none}
+#hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 2px 4px #000;font-weight:700}
+#hint{position:fixed;top:45px;left:10px;font-size:12px;color:#e8f3e9;text-shadow:0 2px 4px #000}
+#controls{position:fixed;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
+.pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:5px;pointer-events:auto}
+button{border:1px solid #ffffff55;background:#14222ccc;color:white;border-radius:13px;font-size:20px;font-weight:700;touch-action:none}
+.pad button{width:48px;height:48px}.actions{display:flex;gap:8px;align-items:end;pointer-events:auto}.actions button{padding:13px 15px;font-size:13px}
+#msg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#101820eF;padding:18px 22px;border:1px solid #ffffff55;border-radius:16px;text-align:center;max-width:85%;line-height:1.5}
+small{color:#c8d6ce}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><span>🏙️ OPEN CITY</span><span id="score">Очки: 0</span><span id="stars">Погоня: ☆☆☆</span></div>
+<div id="hint">Собирай золотые жетоны и уходи от патруля. Краска — игровой бонус!</div>
+<div id="controls">
+ <div class="pad">
+  <span></span><button data-key="up">▲</button><span></span>
+  <button data-key="left">◀</button><button data-key="down">▼</button><button data-key="right">▶</button>
+ </div>
+ <div class="actions"><button id="paint">🎨 КРАСКА</button><button id="restart">↻</button></div>
+</div>
+<div id="msg"><b>OPEN CITY CHASE</b><br>Мини-игра в стиле городского open-world.<br><small>Управляй машиной, собирай жетоны и избегай полицейских машин. Кнопка краски временно замедляет преследователя.</small><br><br><button id="start">ИГРАТЬ</button></div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d'),scoreEl=document.getElementById('score'),starsEl=document.getElementById('stars'),msg=document.getElementById('msg');
+let W,H,dpr,keys={},player, cops, coins, score, tick, paintTime, running=false, last=0;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const world={w:1800,h:1400};
+function reset(){player={x:900,y:700,a:0,s:0};cops=[{x:600,y:500},{x:1200,y:900},{x:1000,y:300}];coins=[];for(let i=0;i<28;i++)coins.push({x:100+Math.random()*1600,y:100+Math.random()*1200,got:false});score=0;tick=0;paintTime=0;updateHud()}
+function updateHud(){scoreEl.textContent='Очки: '+score;starsEl.textContent='Погоня: '+'★'.repeat(Math.min(3,Math.floor(score/5)+1))+'☆'.repeat(2-Math.min(2,Math.floor(score/5)))}
+function down(k,v){keys[k]=v}
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();down(k,true)});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>down(k,false)))});
+addEventListener('keydown',e=>{let map={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};if(map[e.key])keys[map[e.key]]=true;if(e.key===' ')paint()});
+addEventListener('keyup',e=>{let map={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};if(map[e.key])keys[map[e.key]]=false});
+function paint(){if(running)paintTime=150}
+document.getElementById('paint').onclick=paint;
+function start(){reset();running=true;msg.style.display='none';last=performance.now();requestAnimationFrame(loop)}
+document.getElementById('start').onclick=start;document.getElementById('restart').onclick=()=>{msg.style.display='block';msg.innerHTML='<b>НОВАЯ ИГРА</b><br><button id="again">ИГРАТЬ</button>';document.getElementById('again').onclick=start;running=false};
+function car(x,y,a,color,scale=1){ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.scale(scale,scale);ctx.fillStyle='#111';ctx.fillRect(-16,-11,32,22);ctx.fillStyle=color;ctx.fillRect(-14,-9,28,18);ctx.fillStyle='#bfe5ef';ctx.fillRect(-5,-8,10,16);ctx.fillStyle='#ffe7a3';ctx.fillRect(10,-7,3,5);ctx.fillRect(10,2,3,5);ctx.restore()}
+function drawWorld(cx,cy){
+ ctx.fillStyle='#355244';ctx.fillRect(0,0,W,H);
+ ctx.save();ctx.translate(W/2-cx,H/2-cy);
+ // blocks and roads
+ for(let x=0;x<world.w;x+=240)for(let y=0;y<world.h;y+=220){
+ ctx.fillStyle='#66736d';ctx.fillRect(x+12,y+12,190,170);
+ ctx.fillStyle=['#777d78','#8a8173','#687b7c'][((x/240+y/220)|0)%3];ctx.fillRect(x+24,y+24,166,146);
+ ctx.fillStyle='#aeb6a9';for(let wx=x+38;wx<x+180;wx+=38)for(let wy=y+38;wy<y+140;wy+=35)ctx.fillRect(wx,wy,13,10);
+ }
+ ctx.strokeStyle='#d9d3a3';ctx.lineWidth=3;ctx.setLineDash([20,18]);
+ for(let x=0;x<world.w;x+=240){ctx.beginPath();ctx.moveTo(x+220,0);ctx.lineTo(x+220,world.h);ctx.stroke()}
+ for(let y=0;y<world.h;y+=220){ctx.beginPath();ctx.moveTo(0,y+195);ctx.lineTo(world.w,y+195);ctx.stroke()}
+ ctx.setLineDash([]);
+ coins.forEach(o=>{if(!o.got){ctx.fillStyle='#ffd34e';ctx.beginPath();ctx.arc(o.x,o.y,9,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff2a6';ctx.lineWidth=3;ctx.stroke()}});
+ cops.forEach((p,i)=>car(p.x,p.y,Math.atan2(player.y-p.y,player.x-p.x),i===0?'#d8e7f2':'#e6e9ef',.95));
+ car(player.x,player.y,player.a,'#28b6a4',1.12);
+ if(paintTime>0){ctx.strokeStyle='#ff83c7';ctx.lineWidth=5;ctx.beginPath();ctx.arc(player.x,player.y,42+(150-paintTime)%10,0,Math.PI*2);ctx.stroke()}
+ ctx.restore()
+}
+function loop(now){if(!running)return;let dt=Math.min((now-last)/16.67,2);last=now;tick++;
+ if(keys.left)player.a-=.055*dt;if(keys.right)player.a+=.055*dt;
+ if(keys.up)player.s=Math.min(player.s+.12*dt,4.2);else if(keys.down)player.s=Math.max(player.s-.16*dt,-2);else player.s*=.97;
+ player.x=Math.max(25,Math.min(world.w-25,player.x+Math.cos(player.a)*player.s*dt));
+ player.y=Math.max(25,Math.min(world.h-25,player.y+Math.sin(player.a)*player.s*dt));
+ if(paintTime>0)paintTime-=dt;
+ cops.forEach(p=>{let dx=player.x-p.x,dy=player.y-p.y,d=Math.hypot(dx,dy)||1;let sp=paintTime>0?.65:1.18;p.x+=dx/d*sp*dt;p.y+=dy/d*sp*dt});
+ coins.forEach(o=>{if(!o.got&&Math.hypot(player.x-o.x,player.y-o.y)<25){o.got=true;score++;updateHud()}});
+ let caught=cops.some(p=>Math.hypot(player.x-p.x,player.y-p.y)<24);
+ if(caught){running=false;msg.style.display='block';msg.innerHTML='<b>ПАТРУЛЬ ДОГНАЛ ТЕБЯ!</b><br>Собрано жетонов: '+score+'<br><button id="again">ЕЩЁ РАЗ</button>';document.getElementById('again').onclick=start}
+ let camX=Math.max(W/2,Math.min(world.w-W/2,player.x)),camY=Math.max(H/2,Math.min(world.h-H/2,player.y));
+ drawWorld(camX,camY);requestAnimationFrame(loop)
+}
+reset();
+})();
+</script>
+</body></html>
